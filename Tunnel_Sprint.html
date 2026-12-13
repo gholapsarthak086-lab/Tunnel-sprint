@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Tunnel Sprint</title>
+<style>
+html,body{margin:0;height:100%;background:#0b1020;overflow:hidden;touch-action:none;font-family:system-ui,sans-serif;user-select:none}
+canvas{display:block;margin:0 auto}
+</style></head><body><canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d');
+let W,H,state='menu',lane,x,jump,slide,items,dist,coins,speed,spawn,best=0,t=0,last=0;
+try{best=+localStorage.getItem('tsBest')||0}catch(e){}
+function size(){const d=Math.min(devicePixelRatio||1,2);H=innerHeight;W=Math.min(innerWidth,H*.65);
+c.width=W*d;c.height=H*d;c.style.width=W+'px';c.style.height=H+'px';g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+function reset(){lane=0;x=0;jump=0;slide=0;items=[];dist=0;coins=0;speed=16;spawn=0;state='play'}
+function act(a){
+ if(state!=='play'){if(a==='tap'&&!(state==='over'&&t<.6))reset();return}
+ if(a==='l')lane=Math.max(-1,lane-1);
+ if(a==='r')lane=Math.min(1,lane+1);
+ if(a==='u'&&jump<=0){jump=.7;slide=0}
+ if(a==='d'){slide=.7;jump=0}
+}
+addEventListener('keydown',e=>{const k={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',' ':'tap',Enter:'tap'}[e.key];if(k){e.preventDefault();act(k)}});
+let s=null;
+addEventListener('pointerdown',e=>{s=[e.clientX,e.clientY];if(state!=='play')act('tap')});
+addEventListener('pointermove',e=>{if(!s)return;const dx=e.clientX-s[0],dy=e.clientY-s[1];
+ if(Math.max(Math.abs(dx),Math.abs(dy))<28)return;
+ act(Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy>0?'d':'u'));s=null});
+addEventListener('pointerup',()=>s=null);
+// z = distance ahead of player; projection
+const F=9,px=(lx,z)=>W/2+lx*W*.29*F/(F+z),py=z=>H*.28+H*.56*F/(F+z),sc=z=>F/(F+z);
+function quad(p,col){g.fillStyle=col;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.fill()}
+function box(l,z,w,y0,y1,len,front,top,side){
+ const u=W*.29,a=(dx,y,zz)=>[px(l+dx,zz),py(zz)-y*u*sc(zz)],n=Math.max(z,-3),f=z+len;
+ if(l!==0){const e=l>0?-w:w;quad([a(e,y0,n),a(e,y0,f),a(e,y1,f),a(e,y1,n)],side)}
+ quad([a(-w,y1,n),a(w,y1,n),a(w,y1,f),a(-w,y1,f)],top);
+ quad([a(-w,y0,n),a(w,y0,n),a(w,y1,n),a(-w,y1,n)],front);
+}
+function row(){
+ const ls=[-1,0,1].sort(()=>Math.random()-.5),r=Math.random();
+ const kind=r<.4?'train':r<.7?'low':'high';
+ items.push({k:kind,l:ls[0],z:80});
+ if(Math.random()<Math.min(.6,dist/1500))items.push({k:'train',l:ls[1],z:80});
+ for(let i=0;i<4;i++)items.push({k:'coin',l:ls[2],z:80+i*2.2});
+}
+function update(dt){
+ speed=Math.min(34,speed+dt*.3);dist+=speed*dt;x+=(lane-x)*Math.min(1,dt*16);
+ jump=Math.max(0,jump-dt);slide=Math.max(0,slide-dt);
+ spawn-=speed*dt;if(spawn<=0){row();spawn=19}
+ const h=jump>0?Math.sin((1-jump/.7)*Math.PI):0;
+ for(const o of items){
+  o.z-=speed*dt;
+  if(Math.abs(o.l-x)>.5)continue;
+  if(o.k==='coin'){if(!o.got&&o.z<.8&&o.z>-.8){o.got=1;coins++}continue}
+  const len=o.k==='train'?7:.5;
+  if(o.z<.4&&o.z+len>-.4){
+   if(o.k==='train'||(o.k==='low'&&h<.35)||(o.k==='high'&&slide<=0)){
+    state='over';t=0;best=Math.max(best,score());try{localStorage.setItem('tsBest',best)}catch(e){}}
+  }
+ }
+ items=items.filter(o=>!o.got&&o.z>-8);
+}
+const score=()=>Math.floor(dist)+coins*10;
+function text(s,y,z,col){g.font='800 '+z+'px system-ui';g.textAlign='center';g.fillStyle=col||'#fff';g.fillText(s,W/2,y)}
+function draw(){
+ g.fillStyle='#0b1020';g.fillRect(0,0,W,H);
+ quad([[px(-1.6,200),py(200)],[px(1.6,200),py(200)],[px(1.6,-3),py(-3)],[px(-1.6,-3),py(-3)]],'#2a2f45');
+ const off=(dist||0)%3;
+ for(let z=60;z>-3;z-=3){const zz=z-off;for(const l of[-1,0,1])quad([[px(l-.38,zz),py(zz)],[px(l+.38,zz),py(zz)],[px(l+.38,zz-.5),py(zz-.5)],[px(l-.38,zz-.5),py(zz-.5)]],'#4a3b33')}
+ g.strokeStyle='#aab4c8';g.lineWidth=2;
+ for(const l of[-1,0,1])for(const e of[-.27,.27]){g.beginPath();g.moveTo(px(l+e,80),py(80));g.lineTo(px(l+e,-3),py(-3));g.stroke()}
+ const off2=(dist||0)%12;
+ for(let z=72;z>0;z-=12){const zz=z-off2;box(-2,zz,.12,0,3,1,'#38406a','#38406a','#222845');box(2,zz,.12,0,3,1,'#38406a','#38406a','#222845')}
+ let drawn=false;
+ for(const o of[...(items||[])].sort((a,b)=>b.z-a.z)){
+  if(!drawn&&o.z<0){player();drawn=true}
+  if(o.z<-3&&o.k!=='train')continue;
+  if(o.k==='train'){if(o.z+7>-3){box(o.l,o.z,.42,0,1.25,7,'#d9463e','#f0776f','#8f2b26');
+    box(o.l,o.z-.01,.3,.65,1.05,0,'#bfe8ff','#bfe8ff','#bfe8ff')}}
+  else if(o.k==='low')box(o.l,o.z,.4,0,.34,.3,'#ffb627','#ffd475','#a87410');
+  else if(o.k==='high'){box(o.l-.38,o.z,.04,0,1.1,.2,'#8892a8','#8892a8','#667');box(o.l+.38,o.z,.04,0,1.1,.2,'#8892a8','#8892a8','#667');
+    box(o.l,o.z,.42,.55,1.1,.2,'#2ec4b6','#7be0d6','#1b7a71')}
+  else{const r=W*.045*sc(o.z);g.fillStyle='#ffd23f';g.beginPath();g.ellipse(px(o.l,o.z),py(o.z)-W*.09*sc(o.z),r*Math.abs(Math.cos(dist*.4)*.7+.3),r,0,0,7);g.fill()}
+ }
+ if(!drawn)player();
+ if(state!=='menu'){g.textAlign='left';g.fillStyle='#fff';g.font='800 22px system-ui';g.fillText('Score '+score(),14,34);g.fillStyle='#ffd23f';g.fillText('● '+coins,14,62)}
+ if(state!=='play'){g.fillStyle='#000a';g.fillRect(0,0,W,H);
+  text(state==='menu'?'TUNNEL SPRINT':'CRASHED!',H*.34,Math.min(40,W*.1),'#ffd23f');
+  if(state==='over')text('Score '+score(),H*.42,26);
+  text('Best '+best,H*.48,20);
+  text('Tap to '+(state==='menu'?'start':'run again'),H*.6,24);
+  text('Swipe ← → change lane',H*.7,16,'#cbd5e1');text('Swipe ↑ jump  ·  ↓ slide',H*.74,16,'#cbd5e1')}
+}
+function player(){
+ const u=W*.29,X=px(x||0,0),h=jump>0?Math.sin((1-jump/.7)*Math.PI)*u*.75:0,Y=py(0),low=slide>0,sw=Math.sin((dist||0)*2.2)*u*.07;
+ g.fillStyle='#0006';g.beginPath();g.ellipse(X,Y,u*.22,u*.06,0,0,7);g.fill();
+ const b=Y-h,R=(dx,dy,w,hh,col)=>{g.fillStyle=col;g.beginPath();g.roundRect(X+dx*u,b+dy*u,w*u,hh*u,u*.04);g.fill()};
+ if(!low){R(-.14,-.25+sw/u,.11,.25,'#1f3a93');R(.03,-.25-sw/u,.11,.25,'#1f3a93');R(-.18,-.57,.36,.35,'#ff6b35');R(-.11,-.51,.22,.2,'#7b2cbf')}
+ else R(-.22,-.24,.44,.22,'#ff6b35');
+ g.fillStyle='#e8b48c';g.beginPath();g.arc(X,b-u*(low?.31:.68),u*.12,0,7);g.fill();
+ R(-.12,low?-.45:-.82,.24,.1,'#2ec4b6');
+}
+function loop(now){const dt=Math.min(.033,(now-last)/1000||0);last=now;t+=dt;if(state==='play')update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>
